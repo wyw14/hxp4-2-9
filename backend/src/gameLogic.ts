@@ -234,3 +234,127 @@ export function findAutoPath(
   const blockedTypes: HexType[] = [HexType.POLLUTED];
   return findPathAStar(from, to, game.cells, game.gridRadius, blockedTypes);
 }
+
+function countMyceliumNeighbors(coord: HexCoord, myceliumKeys: Set<string>): number {
+  const neighbors = getNeighbors(coord);
+  return neighbors.filter((n) => myceliumKeys.has(coordKey(n))).length;
+}
+
+function isMyceliumTip(coord: HexCoord, game: GameState): boolean {
+  const key = coordKey(coord);
+  const myceliumKeys = new Set(game.myceliumCells.map(coordKey));
+
+  if (!myceliumKeys.has(key)) return false;
+  if (coordKey(coord) === coordKey(game.startCoord)) return false;
+
+  const neighborCount = countMyceliumNeighbors(coord, myceliumKeys);
+  return neighborCount === 1;
+}
+
+function recomputeConnectedNutrients(game: GameState): string[] {
+  const myceliumKeys = new Set(game.myceliumCells.map(coordKey));
+  const visited = new Set<string>();
+  const connected: string[] = [];
+  const queue: HexCoord[] = [game.startCoord];
+  visited.add(coordKey(game.startCoord));
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const currentKey = coordKey(current);
+    const cell = game.cells[currentKey];
+
+    if (cell?.nutrientId && !connected.includes(cell.nutrientId)) {
+      connected.push(cell.nutrientId);
+    }
+
+    const neighbors = getNeighbors(current);
+    for (const neighbor of neighbors) {
+      const nKey = coordKey(neighbor);
+      if (myceliumKeys.has(nKey) && !visited.has(nKey)) {
+        visited.add(nKey);
+        queue.push(neighbor);
+      }
+    }
+  }
+
+  return connected;
+}
+
+export function pruneBranch(game: GameState, tipCoord: HexCoord): { game: GameState; success: boolean; message: string; prunedCount: number } {
+  if (game.status !== 'playing') {
+    return { game, success: false, message: '游戏已结束', prunedCount: 0 };
+  }
+
+  if (!isMyceliumTip(tipCoord, game)) {
+    return { game, success: false, message: '只能剪枝菌丝末端分支', prunedCount: 0 };
+  }
+
+  const myceliumKeys = new Set(game.myceliumCells.map(coordKey));
+  const startKey = coordKey(game.startCoord);
+  const pruned: HexCoord[] = [];
+  let current: HexCoord | null = tipCoord;
+
+  while (current !== null) {
+    const currentKey = coordKey(current);
+    if (currentKey === startKey) break;
+
+    const neighborCount = countMyceliumNeighbors(current, myceliumKeys);
+    if (neighborCount > 1) break;
+
+    pruned.push(current);
+    myceliumKeys.delete(currentKey);
+
+    const neighbors = getNeighbors(current);
+    let next: HexCoord | null = null;
+    for (const neighbor of neighbors) {
+      const nKey = coordKey(neighbor);
+      if (myceliumKeys.has(nKey)) {
+        next = neighbor;
+        break;
+      }
+    }
+
+    current = next;
+  }
+
+  if (pruned.length === 0) {
+    return { game, success: false, message: '没有可剪枝的分支', prunedCount: 0 };
+  }
+
+  const prunedKeys = new Set(pruned.map(coordKey));
+  const newMyceliumCells = game.myceliumCells.filter((c) => !prunedKeys.has(coordKey(c)));
+
+  const newGame: GameState = {
+    ...game,
+    cells: { ...game.cells },
+    myceliumCells: newMyceliumCells,
+    steps: Math.max(0, game.steps - pruned.length),
+    status: 'playing',
+    updatedAt: Date.now(),
+  };
+
+  for (const coord of pruned) {
+    const key = coordKey(coord);
+    const originalCell = game.cells[key];
+    if (originalCell) {
+      if (originalCell.nutrientId) {
+        newGame.cells[key] = { ...originalCell, type: HexType.NUTRIENT };
+      } else if (originalCell.type === HexType.MYCELIUM) {
+        newGame.cells[key] = { ...originalCell, type: HexType.EMPTY };
+      }
+    }
+  }
+
+  newGame.connectedNutrients = recomputeConnectedNutrients(newGame);
+
+  return {
+    game: newGame,
+    success: true,
+    message: `已剪枝 ${pruned.length} 格菌丝`,
+    prunedCount: pruned.length,
+  };
+}
+
+export function getMyceliumTips(game: GameState): HexCoord[] {
+  return game.myceliumCells.filter((c) => isMyceliumTip(c, game));
+}

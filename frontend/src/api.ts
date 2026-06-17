@@ -40,6 +40,14 @@ export async function undoMove(id: string): Promise<GameState> {
   return response.data.data;
 }
 
+export async function pruneBranch(id: string, coord: HexCoord): Promise<GameState> {
+  const response = await api.post<ApiResponse<GameState>>(`/games/${id}/prune`, { coord });
+  if (!response.data.success || !response.data.data) {
+    throw new Error(response.data.error || '剪枝失败');
+  }
+  return response.data.data;
+}
+
 export async function resetGame(id: string): Promise<GameState> {
   const response = await api.post<ApiResponse<GameState>>(`/games/${id}/reset`);
   if (!response.data.success || !response.data.data) {

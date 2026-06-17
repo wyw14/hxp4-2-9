@@ -42,6 +42,10 @@ export interface ExtendMyceliumRequest {
   coord: HexCoord;
 }
 
+export interface PruneBranchRequest {
+  coord: HexCoord;
+}
+
 export interface ApiResponse<T = void> {
   success: boolean;
   data?: T;

@@ -1,7 +1,7 @@
 import './styles.css';
 import { GameState, HexCoord, HexType } from './types';
 import { HexGridRenderer } from './hexGrid';
-import { createGame, getGame, extendMycelium, undoMove, resetGame, findPath } from './api';
+import { createGame, getGame, extendMycelium, undoMove, resetGame, findPath, pruneBranch } from './api';
 import { coordKey, findPathAStar, PixelCoord } from './hexUtils';
 
 type MessageType = 'info' | 'success' | 'error';
@@ -205,6 +205,10 @@ export class FungiGame {
         <div class="legend-text">🍄 菌丝区域</div>
       </div>
       <div class="legend-item">
+        <div class="legend-color" style="background: #6ab04c; border: 2px solid #ff9800;"></div>
+        <div class="legend-text">✂️ 菌丝末端（点击剪枝）</div>
+      </div>
+      <div class="legend-item">
         <div class="legend-color" style="background: #c68642;"></div>
         <div class="legend-text">🪵 腐木营养源（需连接）</div>
       </div>
@@ -307,8 +311,19 @@ export class FungiGame {
     const cell = this.gameState.cells[key];
     if (!cell) return;
 
+    if (this.hexGrid.isTipCell(coord)) {
+      await this.handlePrune(coord);
+      return;
+    }
+
     if (cell.type === HexType.POLLUTED) {
       this.showMessage('⚠️ 不能蔓延到重金属污染区！', 'error');
+      return;
+    }
+
+    const myceliumSet = new Set(this.gameState.myceliumCells.map(coordKey));
+    if (myceliumSet.has(key)) {
+      this.showMessage('💡 点击末端菌丝（橙色边框+✂️）可以剪枝该分支', 'info');
       return;
     }
 
@@ -351,6 +366,17 @@ export class FungiGame {
     const key = coordKey(coord);
     const cell = this.gameState.cells[key];
     if (!cell) return;
+
+    if (this.hexGrid.isTipCell(coord)) {
+      this.tooltipEl = document.createElement('div');
+      this.tooltipEl.className = 'hex-tooltip';
+      this.tooltipEl.style.left = `${pixel.x}px`;
+      this.tooltipEl.style.top = `${pixel.y}px`;
+      this.tooltipEl.textContent = '✂️ 点击剪枝此末端分支';
+      this.tooltipEl.style.background = '#ff9800';
+      document.body.appendChild(this.tooltipEl);
+      return;
+    }
 
     const myceliumSet = new Set(this.gameState.myceliumCells.map(coordKey));
     if (!myceliumSet.has(key)) {
@@ -397,6 +423,32 @@ export class FungiGame {
       this.renderPanel();
     } catch (e) {
       this.showMessage(e instanceof Error ? e.message : '撤销失败', 'error');
+    } finally {
+      this.setProcessing(false);
+    }
+  }
+
+  private async handlePrune(coord: HexCoord): Promise<void> {
+    if (!this.gameState) return;
+    this.setProcessing(true);
+
+    try {
+      const oldConnectedCount = this.gameState.connectedNutrients.length;
+      this.gameState = await pruneBranch(this.gameState.id, coord);
+      this.hexGrid.setGameState(this.gameState);
+      this.hexGrid.showPathPreview(null);
+      this.previewPathCoord = null;
+
+      const newConnectedCount = this.gameState.connectedNutrients.length;
+      if (newConnectedCount < oldConnectedCount) {
+        this.showMessage(`✂️ 已剪枝分支，${oldConnectedCount - newConnectedCount} 个营养源断开连接`, 'info');
+      } else {
+        this.showMessage('✂️ 已剪枝分支', 'info');
+      }
+
+      this.renderPanel();
+    } catch (e) {
+      this.showMessage(e instanceof Error ? e.message : '剪枝失败', 'error');
     } finally {
       this.setProcessing(false);
     }

@@ -146,3 +146,23 @@ export function hexCornersPath(center: PixelCoord, size: number): string {
   const corners = hexCorners(center, size);
   return corners.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x} ${c.y}`).join(' ') + ' Z';
 }
+
+export function countMyceliumNeighbors(coord: HexCoord, myceliumKeys: Set<string>): number {
+  const neighbors = getNeighbors(coord);
+  return neighbors.filter((n) => myceliumKeys.has(coordKey(n))).length;
+}
+
+export function isMyceliumTip(coord: HexCoord, myceliumCells: HexCoord[], startCoord: HexCoord): boolean {
+  const key = coordKey(coord);
+  const myceliumKeys = new Set(myceliumCells.map(coordKey));
+
+  if (!myceliumKeys.has(key)) return false;
+  if (key === coordKey(startCoord)) return false;
+
+  const neighborCount = countMyceliumNeighbors(coord, myceliumKeys);
+  return neighborCount === 1;
+}
+
+export function getMyceliumTips(myceliumCells: HexCoord[], startCoord: HexCoord): HexCoord[] {
+  return myceliumCells.filter((c) => isMyceliumTip(c, myceliumCells, startCoord));
+}

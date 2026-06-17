@@ -6,6 +6,7 @@ import {
   hexCornersPath,
   getNeighbors,
   PixelCoord,
+  getMyceliumTips,
 } from './hexUtils';
 
 interface HexGridOptions {
@@ -33,6 +34,7 @@ export class HexGridRenderer {
   private cellGroups = new Map<string, SVGGElement>();
   private pathPreviewGroup: SVGGElement | null = null;
   private reachableKeys = new Set<string>();
+  private tipKeys = new Set<string>();
   private offsetX = 0;
   private offsetY = 0;
 
@@ -50,6 +52,7 @@ export class HexGridRenderer {
   setGameState(game: GameState): void {
     this.gameState = game;
     this.updateReachable();
+    this.updateTips();
     this.render();
   }
 
@@ -69,6 +72,16 @@ export class HexGridRenderer {
         if (cell.type === HexType.POLLUTED) continue;
         this.reachableKeys.add(nKey);
       }
+    }
+  }
+
+  private updateTips(): void {
+    this.tipKeys.clear();
+    if (!this.gameState) return;
+
+    const tips = getMyceliumTips(this.gameState.myceliumCells, this.gameState.startCoord);
+    for (const tip of tips) {
+      this.tipKeys.add(coordKey(tip));
     }
   }
 
@@ -130,20 +143,29 @@ export class HexGridRenderer {
     const cy = pixel.y + this.offsetY;
     const color = COLORS[cell.type];
 
-    g.setAttribute('class', `hex-cell${this.reachableKeys.has(key) ? ' reachable' : ''}`);
+    const isTip = this.tipKeys.has(key);
+    g.setAttribute('class', `hex-cell${this.reachableKeys.has(key) ? ' reachable' : ''}${isTip ? ' mycelium-tip' : ''}`);
     g.setAttribute('data-q', String(cell.coord.q));
     g.setAttribute('data-r', String(cell.coord.r));
+    if (isTip) {
+      g.setAttribute('data-tip', 'true');
+    }
 
     const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     shape.setAttribute('d', hexCornersPath({ x: cx, y: cy }, this.size - 2));
     shape.setAttribute('fill', color.fill);
     shape.setAttribute('stroke', color.stroke);
-    shape.setAttribute('stroke-width', this.reachableKeys.has(key) ? '2' : '1.5');
+    shape.setAttribute('stroke-width', this.reachableKeys.has(key) || isTip ? '2.5' : '1.5');
     shape.setAttribute('class', 'hex-shape');
 
     if (this.reachableKeys.has(key)) {
       shape.setAttribute('stroke', '#7ed957');
       shape.setAttribute('stroke-dasharray', '4 2');
+    }
+
+    if (isTip) {
+      shape.setAttribute('stroke', '#ff9800');
+      shape.setAttribute('stroke-dasharray', 'none');
     }
 
     g.appendChild(shape);
@@ -178,6 +200,9 @@ export class HexGridRenderer {
   }
 
   private addCellContent(cell: HexCell, cx: number, cy: number, g: SVGGElement): void {
+    const key = coordKey(cell.coord);
+    const isTip = this.tipKeys.has(key);
+
     switch (cell.type) {
       case HexType.START: {
         const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
@@ -199,6 +224,15 @@ export class HexGridRenderer {
         text.setAttribute('font-size', String(this.size * 0.55));
         text.textContent = connected ? '✅' : '🪵';
         g.appendChild(text);
+        if (isTip) {
+          const tipIcon = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          tipIcon.setAttribute('x', String(cx + this.size * 0.4));
+          tipIcon.setAttribute('y', String(cy - this.size * 0.4));
+          tipIcon.setAttribute('text-anchor', 'middle');
+          tipIcon.setAttribute('font-size', String(this.size * 0.4));
+          tipIcon.textContent = '✂️';
+          g.appendChild(tipIcon);
+        }
         break;
       }
       case HexType.POLLUTED: {
@@ -218,6 +252,15 @@ export class HexGridRenderer {
         circle.setAttribute('r', String(this.size * 0.3));
         circle.setAttribute('fill', '#a8e063');
         g.appendChild(circle);
+        if (isTip) {
+          const tipIcon = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          tipIcon.setAttribute('x', String(cx + this.size * 0.4));
+          tipIcon.setAttribute('y', String(cy - this.size * 0.4));
+          tipIcon.setAttribute('text-anchor', 'middle');
+          tipIcon.setAttribute('font-size', String(this.size * 0.4));
+          tipIcon.textContent = '✂️';
+          g.appendChild(tipIcon);
+        }
         break;
       }
     }
@@ -253,6 +296,10 @@ export class HexGridRenderer {
     }
 
     this.svg.insertBefore(connections, this.svg.firstChild);
+  }
+
+  isTipCell(coord: HexCoord): boolean {
+    return this.tipKeys.has(coordKey(coord));
   }
 
   showPathPreview(path: HexCoord[] | null): void {
